@@ -1,0 +1,67 @@
+# init.halium.q5q.rc
+#
+# Init script Halium pour Galaxy Z Fold 5.
+# Chargé en complément de l'init Android standard, déclenche les
+# spécificités du pliable et l'environnement libhybris.
+#
+# À déposer dans : device/samsung/q5q/init/init.halium.q5q.rc
+# Référencé depuis halium_q5q.mk via PRODUCT_PACKAGES += init.halium.q5q.rc
+
+on early-init
+    # Halium-init prend la main avant l'init Android, mais on peut quand même
+    # forcer certaines permissions précoces.
+    write /proc/sys/kernel/sysrq 1
+
+on init
+    # Permissions binder pour le bridge libhybris
+    chmod 0666 /dev/binder
+    chmod 0666 /dev/hwbinder
+    chmod 0666 /dev/vndbinder
+
+on post-fs
+    # Création des points de montage Halium-side avant que le rootfs
+    # Ubuntu Touch ne s'auto-monte
+    mkdir /android 0755 root root
+    mkdir /halium 0755 root root
+
+on post-fs-data
+    # Hall sensor (charnière) — exposer en lecture pour la session user
+    chmod 0444 /sys/class/sec/hall_ic/hall_detect
+    chown system input /sys/class/sec/hall_ic/hall_detect
+
+    # Capteur de cover (ouverture/fermeture du flip)
+    chmod 0444 /sys/class/sec/sec_flip/flip_status
+    chown system input /sys/class/sec/sec_flip/flip_status
+
+    # Display IDs symlinks pour Mir
+    mkdir /data/halium 0755 system system
+    mkdir /data/halium/displays 0755 system system
+
+on boot
+    # Activer la console framebuffer si CONFIG_VT=y est appliqué
+    write /sys/class/vtconsole/vtcon1/bind 1
+
+    # Service Samsung foldable touch — le démarre tôt pour avoir le
+    # touch dispo dès Mir
+    start vendor.touch.foldable
+
+# Service Samsung foldable touch (réutilisation de la HAL Lineage)
+service vendor.touch.foldable /vendor/bin/hw/vendor.lineage.touch-service.samsung-foldable
+    class core
+    user system
+    group system input
+    seclabel u:r:vendor_touch:s0
+    oneshot
+
+# Watchdog hall-monitor : si le démon hall-monitor user-side crashe,
+# on n'a pas de bascule fold/unfold, donc on le redémarre au pire toutes
+# les 30 secondes.
+service halium-hall-watchdog /system/bin/halium-hall-watchdog
+    class late_start
+    user system
+    group input system
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start halium-hall-watchdog
